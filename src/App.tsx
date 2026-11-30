@@ -20,7 +20,6 @@ const formatBytes = (bytes: number) => bytes < 1024 * 1024 ? `${(bytes / 1024).t
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
-  const [authReady, setAuthReady] = useState(!isSupabaseConfigured)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin')
@@ -42,7 +41,6 @@ export default function App() {
     if (!supabase) return
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session)
-      setAuthReady(true)
     })
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession))
     return () => listener.subscription.unsubscribe()
