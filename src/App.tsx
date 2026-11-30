@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, AlertTriangle, ArrowRight, BadgeCheck, Camera, Check, ChevronRight, CircleHelp, Clock3, FileImage, Fingerprint, History, ImagePlus, LoaderCircle, LockKeyhole, LogIn, LogOut, Radar, Shield, ShieldAlert, ShieldCheck, Trash2, Upload, UserRound, X } from 'lucide-react'
+import { Activity, AlertTriangle, ArrowRight, BadgeCheck, Check, ChevronRight, CircleHelp, FileImage, Fingerprint, History, ImagePlus, LoaderCircle, LockKeyhole, LogIn, LogOut, Radar, Shield, ShieldAlert, ShieldCheck, Trash2, Upload, UserRound, X } from 'lucide-react'
+import type { FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { fingerprintImage, hashSimilarity, MAX_IMAGE_BYTES } from './lib/imageHash'
 import type { ImageFingerprint } from './lib/imageHash'
@@ -119,7 +120,7 @@ export default function App() {
     } finally { setBusy(false) }
   }
 
-  async function authenticate(event: React.FormEvent<HTMLFormElement>) {
+  async function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!supabase) return
     setAuthBusy(true)
