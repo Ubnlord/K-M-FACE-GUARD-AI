@@ -76,6 +76,7 @@ export default function App() {
     setMessage('')
     setFingerprint(null)
     setFaceAnalysis(null)
+    setFile(null)
     if (!next) return
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(next.type)) {
       setMessage('Unsupported format. Choose a JPEG, PNG or WebP image.')
@@ -200,7 +201,7 @@ export default function App() {
 
           <div className="content-area">
             {activeTab === 'scanner' && <>
-              <div className="section-heading"><div><div className="eyebrow">IMAGE INTEGRITY TOOL</div><h2>Image reuse check</h2><p>Compare an image against fingerprints saved in your own account.</p></div><span className="step-count">01 <span>/ 03</span></span></div>
+              <div className="section-heading"><div><div className="eyebrow">IMAGE INTEGRITY TOOL</div><h2>AI face scan & image check</h2><p>Compare an image against fingerprints saved in your own account.</p></div><span className="step-count">01 <span>/ 03</span></span></div>
               {!isSupabaseConfigured && <div className="notice notice-warn"><AlertTriangle size={18}/><div><strong>Supabase setup required</strong><p>Local analysis works now. Add your project's publishable key to enable accounts and saved history.</p></div></div>}
               {message && <div className={`notice notice-${messageKind}`} role="status"><span>{messageKind === 'error' ? <AlertTriangle size={18}/> : <Check size={18}/>}</span><p>{message}</p><button aria-label="Dismiss message" onClick={() => setMessage('')}><X size={16}/></button></div>}
               <div className="scanner-grid">
@@ -213,7 +214,7 @@ export default function App() {
                   </button>
                   {file && <div className="file-meta"><FileImage size={17}/><span>{file.name}<small>{formatBytes(file.size)}</small></span><button aria-label="Remove selected image" onClick={() => { setFile(null); setFingerprint(null); setFaceAnalysis(null) }}><X size={16}/></button></div>}
                   <label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)}/><span>I own this image or have permission to analyse it.</span></label>
-                  <button className="button button-primary scan-button" disabled={!file || !consent || busy} onClick={runCheck}>{busy ? <><LoaderCircle className="spin" size={17}/> Analysing locally...</> : <><Radar size={17}/> Analyse image <ArrowRight size={17}/></>}</button>
+                  <button className="button button-primary scan-button" disabled={!file || !consent || busy} onClick={runCheck}>{busy ? <><LoaderCircle className="spin" size={17}/> Scanning on this device...</> : <><Radar size={17}/> Scan image <ArrowRight size={17}/></>}</button>
                 </div>
                 <div className="panel result-panel">
                   <div className="panel-title"><span className="panel-number">B</span><div><strong>Analysis result</strong><small>Personal image fingerprint comparison</small></div></div>
