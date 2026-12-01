@@ -70,19 +70,27 @@ Deno.serve(async (req: Request) => {
   const publishableKey = Deno.env.get("SUPABASE_ANON_KEY") ?? (() => {
     try { return JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? "{}")?.default; } catch { return undefined; }
   })();
-  if (!supabaseUrl || !publishableKey) {
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !publishableKey || !serviceRoleKey) {
     return json({ error: "The secure usage-limit service is not configured." }, 503);
   }
 
   try {
+    const userResponse = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: { "apikey": publishableKey, "Authorization": authorization },
+    });
+    if (!userResponse.ok) return json({ error: "Your sign-in session is invalid or expired. Please sign in again." }, 401);
+    const user = await userResponse.json();
+    if (typeof user?.id !== "string") return json({ error: "A valid signed-in account is required." }, 401);
+
     const quotaResponse = await fetch(`${supabaseUrl}/rest/v1/rpc/reserve_web_image_search`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "apikey": publishableKey,
-        "Authorization": authorization,
+        "apikey": serviceRoleKey,
+        "Authorization": `Bearer ${serviceRoleKey}`,
       },
-      body: JSON.stringify({ p_daily_limit: 3 }),
+      body: JSON.stringify({ p_user_id: user.id, p_daily_limit: 3 }),
     });
     if (!quotaResponse.ok) {
       console.error("Could not reserve web-search quota:", quotaResponse.status);
