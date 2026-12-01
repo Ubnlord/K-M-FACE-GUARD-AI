@@ -8,6 +8,15 @@ import { analyseFaces } from './lib/faceAnalysis'
 import type { FaceAnalysis } from './lib/faceAnalysis'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
+type WebSearchResult = {
+  id: string
+  title: string
+  sourceUrl: string
+  imageUrl: string | null
+  matchType: 'full' | 'partial' | 'visually_similar' | 'page'
+  providerScore?: number
+}
+
 type CheckRow = {
   id: string
   image_name: string
@@ -15,6 +24,16 @@ type CheckRow = {
   mime_type: string
   file_size_bytes: number
   created_at: string
+}
+
+async function fileToBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
+  }
+  return btoa(binary)
 }
 
 const formatDate = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
@@ -32,6 +51,8 @@ export default function App() {
   const [preview, setPreview] = useState('')
   const [fingerprint, setFingerprint] = useState<ImageFingerprint | null>(null)
   const [faceAnalysis, setFaceAnalysis] = useState<FaceAnalysis | null>(null)
+  const [webResults, setWebResults] = useState<WebSearchResult[]>([])
+  const [webLabels, setWebLabels] = useState<string[]>([])
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -76,6 +97,8 @@ export default function App() {
     setMessage('')
     setFingerprint(null)
     setFaceAnalysis(null)
+    setWebResults([])
+    setWebLabels([])
     setFile(null)
     if (!next) return
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(next.type)) {
@@ -93,6 +116,12 @@ export default function App() {
 
   async function runCheck() {
     if (!file) return
+    if (!session || !supabase) {
+      setMessage('Please sign in before searching the public web.')
+      setMessageKind('error')
+      setShowAuth(true)
+      return
+    }
     if (!consent) {
       setMessage('Please confirm that you have permission to analyse this image.')
       setMessageKind('error')
@@ -116,7 +145,15 @@ export default function App() {
         if (error) throw error
         await loadChecks()
       }
-      setMessage('Face analysis and image fingerprint completed on this device. Your original image was not uploaded.')
+      const imageBase64 = await fileToBase64(file)
+      const { data: searchData, error: searchError } = await supabase.functions.invoke('web-image-search', {
+        body: { imageBase64, mimeType: file.type, consent: true },
+      })
+      if (searchError) throw searchError
+      if (searchData?.error) throw new Error(searchData.error)
+      setWebResults((searchData?.results ?? []) as WebSearchResult[])
+      setWebLabels((searchData?.bestGuessLabels ?? []) as string[])
+      setMessage('Image analysis completed and Google Web Detection returned its public-web references. Review each source independently.')
       setMessageKind('success')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'The image could not be analysed. Please try again.')
@@ -177,8 +214,8 @@ export default function App() {
           <div className="hero-copy">
             <div className="eyebrow"><span/> TRUST STARTS WITH EVIDENCE</div>
             <h1>Know where your<br/><em>images stand.</em></h1>
-            <p>Check for duplicate and near-duplicate images using a privacy-first fingerprint. Your photo stays on your device.</p>
-            <div className="hero-proof"><span><LockKeyhole size={15}/> On-device analysis</span><span><Shield size={15}/> Your data, your control</span></div>
+            <p>Search for publicly indexed pages and images that may match your photograph. Your image is sent securely to Google only after you give permission.</p>
+            <div className="hero-proof"><span><LockKeyhole size={15}/> Secure provider request</span><span><Shield size={15}/> Consent required</span></div>
           </div>
           <div className="hero-visual" aria-hidden="true">
             <div className="orbit orbit-one"/><div className="orbit orbit-two"/>
@@ -195,13 +232,13 @@ export default function App() {
             <button className={activeTab === 'scanner' ? 'side-link active' : 'side-link'} onClick={() => setActiveTab('scanner')}><Radar size={18}/> Image scanner <ChevronRight size={15}/></button>
             <button className={activeTab === 'history' ? 'side-link active' : 'side-link'} onClick={() => setActiveTab('history')}><History size={18}/> My history <ChevronRight size={15}/></button>
             <button className={activeTab === 'safety' ? 'side-link active' : 'side-link'} onClick={() => setActiveTab('safety')}><Shield size={18}/> Safety centre <ChevronRight size={15}/></button>
-            <div className="sidebar-card"><div className="sidebar-icon"><LockKeyhole size={18}/></div><strong>Privacy first</strong><p>Images are fingerprinted in your browser. We never store the original upload.</p></div>
+            <div className="sidebar-card"><div className="sidebar-icon"><LockKeyhole size={18}/></div><strong>Privacy first</strong><p>Your image is sent to Google Cloud Vision only after explicit consent. K-M does not store the original upload.</p></div>
             <div className="sidebar-foot"><span className="status-dot"/> {isSupabaseConfigured ? 'DATABASE CONFIGURED' : 'LOCAL DEMO MODE'}</div>
           </aside>
 
           <div className="content-area">
             {activeTab === 'scanner' && <>
-              <div className="section-heading"><div><div className="eyebrow">IMAGE INTEGRITY TOOL</div><h2>AI face scan & image check</h2><p>Compare an image against fingerprints saved in your own account.</p></div><span className="step-count">01 <span>/ 03</span></span></div>
+              <div className="section-heading"><div><div className="eyebrow">IMAGE INTEGRITY TOOL</div><h2>AI face scan & image check</h2><p>Search Google's indexed web references for full, partial and visually similar image matches.</p></div><span className="step-count">01 <span>/ 03</span></span></div>
               {!isSupabaseConfigured && <div className="notice notice-warn"><AlertTriangle size={18}/><div><strong>Supabase setup required</strong><p>Local analysis works now. Add your project's publishable key to enable accounts and saved history.</p></div></div>}
               {message && <div className={`notice notice-${messageKind}`} role="status"><span>{messageKind === 'error' ? <AlertTriangle size={18}/> : <Check size={18}/>}</span><p>{message}</p><button aria-label="Dismiss message" onClick={() => setMessage('')}><X size={16}/></button></div>}
               <div className="scanner-grid">
@@ -213,13 +250,22 @@ export default function App() {
                       <span className="drop-content"><span className="upload-icon"><Upload size={23}/></span><strong>Drop your image here</strong><span>or browse files from your device</span><small>Maximum file size: 5 MB</small></span>}
                   </button>
                   {file && <div className="file-meta"><FileImage size={17}/><span>{file.name}<small>{formatBytes(file.size)}</small></span><button aria-label="Remove selected image" onClick={() => { setFile(null); setFingerprint(null); setFaceAnalysis(null) }}><X size={16}/></button></div>}
-                  <label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)}/><span>I own this image or have permission to analyse it.</span></label>
-                  <button className="button button-primary scan-button" disabled={!file || !consent || busy} onClick={runCheck}>{busy ? <><LoaderCircle className="spin" size={17}/> Scanning on this device...</> : <><Radar size={17}/> Scan image <ArrowRight size={17}/></>}</button>
+                  <label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)}/><span>I confirm I own this image or have permission to use it, and I explicitly consent to sending it to Google Cloud Vision for public-web image searching. The provider will process the image under its own terms.</span></label>
+                  <button className="button button-primary scan-button" disabled={!file || !consent || busy} onClick={runCheck}>{busy ? <><LoaderCircle className="spin" size={17}/> Searching public web...</> : <><Radar size={17}/> Search public web <ArrowRight size={17}/></>}</button>
                 </div>
                 <div className="panel result-panel">
                   <div className="panel-title"><span className="panel-number">B</span><div><strong>Analysis result</strong><small>Personal image fingerprint comparison</small></div></div>
                   {!fingerprint ? <div className="empty-result"><div className="empty-art"><Fingerprint size={43}/><span/></div><strong>Waiting for an image</strong><p>Your result will appear here after you run an analysis.</p><div className="result-checks"><span><Check size={14}/> File validation</span><span><Check size={14}/> Perceptual hash</span><span><Check size={14}/> Private comparison</span></div></div> :
-                    <div className="result-content"><div className="result-success"><span><ShieldCheck size={23}/></span><div><strong>Fingerprint created</strong><small>Processed on this device</small></div></div><div className="face-analysis-card"><div className="face-analysis-heading"><strong>AI face detection</strong><span>{faceAnalysis?.faces.length ?? 0} detected</span></div>{faceAnalysis?.annotatedPreview && <img className="face-analysis-preview" src={faceAnalysis.annotatedPreview} alt="Local face detection preview with detected face boxes"/>}<p>{faceAnalysis?.faces.length ? 'Face regions are outlined. Detection confidence is a computer-vision estimate, not identity verification.' : 'No face was confidently detected. Try a clear, front-facing image with the face well lit and unobstructed.'}</p>{faceAnalysis?.faces.map((face, index) => <div className="face-detection-row" key={index}><span>Face {index + 1}</span><strong>{Math.round(face.score * 100)}% detection confidence</strong></div>)}</div><div className="metric-grid"><div><small>IMAGE WIDTH</small><strong>{fingerprint.width}px</strong></div><div><small>IMAGE HEIGHT</small><strong>{fingerprint.height}px</strong></div></div><div className="hash-box"><small>64-BIT PERCEPTUAL FINGERPRINT</small><code>{fingerprint.hash}</code></div><div className="match-summary"><strong>{matches.length ? `${matches.length} possible similar item(s)` : 'No close matches in your saved history'}</strong><p>{matches.length ? 'Review these personal-history comparisons. Similarity is not proof of identity or misuse.' : 'This only compares against fingerprints in your own account, not the public internet.'}</p></div>{matches.slice(0, 3).map(match => <div className="match-row" key={match.id}><span><FileImage size={16}/></span><div><strong>{match.image_name}</strong><small>{formatDate(match.created_at)}</small></div><b>{match.similarity}%</b></div>)}</div>}
+                    <div className="result-content"><div className="result-success"><span><ShieldCheck size={23}/></span><div><strong>Fingerprint created</strong><small>Processed on this device</small></div></div><div className="face-analysis-card"><div className="face-analysis-heading"><strong>AI face detection</strong><span>{faceAnalysis?.faces.length ?? 0} detected</span></div>{faceAnalysis?.annotatedPreview && <img className="face-analysis-preview" src={faceAnalysis.annotatedPreview} alt="Local face detection preview with detected face boxes"/>}<p>{faceAnalysis?.faces.length ? 'Face regions are outlined. Detection confidence is a computer-vision estimate, not identity verification.' : 'No face was confidently detected. Try a clear, front-facing image with the face well lit and unobstructed.'}</p>{faceAnalysis?.faces.map((face, index) => <div className="face-detection-row" key={index}><span>Face {index + 1}</span><strong>{Math.round(face.score * 100)}% detection confidence</strong></div>)}</div><div className="metric-grid"><div><small>IMAGE WIDTH</small><strong>{fingerprint.width}px</strong></div><div><small>IMAGE HEIGHT</small><strong>{fingerprint.height}px</strong></div></div><div className="hash-box"><small>64-BIT PERCEPTUAL FINGERPRINT</small><code>{fingerprint.hash}</code></div><div className="match-summary"><strong>{matches.length ? `${matches.length} possible similar item(s)` : 'No close matches in your saved history'}</strong><p>{matches.length ? 'Review these personal-history comparisons. Similarity is not proof of identity or misuse.' : 'No close match was found in your saved personal history.'}</p></div>{matches.slice(0, 3).map(match => <div className="match-row" key={match.id}><span><FileImage size={16}/></span><div><strong>{match.image_name}</strong><small>{formatDate(match.created_at)}</small></div><b>{match.similarity}%</b></div>)}
+                      <div className="web-search-results">
+                        <div className="web-results-heading"><strong>Public-web search results</strong><span>{webResults.length} references</span></div>
+                        {webLabels.length > 0 && <p className="web-labels">Provider labels: {webLabels.join(' · ')}</p>}
+                        {webResults.length === 0 ? <p className="web-empty">The provider did not return matching public pages or image references for this photograph.</p> : webResults.map((item) => <article className="web-result-card" key={item.id}>
+                          {item.imageUrl && <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><img src={item.imageUrl} alt="Search result preview" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none' }}/></a>}
+                          <div className="web-result-copy"><span className={'match-type match-' + item.matchType}>{item.matchType.replace('_', ' ')}</span><strong>{item.title}</strong><a href={item.sourceUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open source page <ArrowRight size={13}/></a></div>
+                        </article>)}
+                        <p className="web-results-note">These are Google's indexed references, not a complete search of the internet. A match does not establish identity, ownership, impersonation or wrongdoing.</p>
+                      </div></div>}
                 </div>
               </div>
               <div className="disclaimer"><CircleHelp size={17}/><p><strong>Know what this check means.</strong> Similarity is based on image appearance, not a person's identity. This tool does not search websites or determine whether an account is fraudulent.</p></div>
@@ -227,7 +273,7 @@ export default function App() {
 
             {activeTab === 'history' && <div className="panel history-panel"><div className="section-heading compact"><div><div className="eyebrow">YOUR PRIVATE RECORDS</div><h2>Analysis history</h2><p>Only fingerprints saved to your signed-in account appear here.</p></div></div>{!session ? <div className="empty-history"><History size={36}/><strong>Sign in to view your history</strong><p>Your checks are not saved to a cloud account in local-only mode.</p><button className="button button-primary" onClick={() => setShowAuth(true)}>Sign in or create account</button></div> : checks.length === 0 ? <div className="empty-history"><History size={36}/><strong>No saved checks yet</strong><p>Run an image check to add its fingerprint to your private history.</p></div> : <div className="history-list">{checks.map(item => <div className="history-item" key={item.id}><span className="history-icon"><FileImage size={19}/></span><div><strong>{item.image_name}</strong><small>{formatDate(item.created_at)} · {formatBytes(item.file_size_bytes)}</small><code>{item.perceptual_hash}</code></div><button aria-label={`Delete ${item.image_name}`} onClick={() => void deleteCheck(item.id)}><Trash2 size={17}/></button></div>)}</div>}</div>}
 
-            {activeTab === 'safety' && <div className="panel safety-panel"><div className="eyebrow">RESPONSIBLE USE</div><h2>Safety & limitations</h2><p className="safety-intro">K-M FACE GUARD AI is designed to help people review image reuse while respecting privacy and avoiding unsupported identity claims.</p><div className="safety-item"><span><LockKeyhole/></span><div><strong>Local image processing</strong><p>The original selected file is processed in your browser. Only its compact fingerprint and file metadata are saved when you are signed in.</p></div></div><div className="safety-item"><span><Fingerprint/></span><div><strong>What a fingerprint can tell you</strong><p>Perceptual hashes can identify visually similar or resized copies. They cannot reliably match different photos of the same person.</p></div></div><div className="safety-item"><span><ShieldAlert/></span><div><strong>No automatic fraud verdicts</strong><p>A reused image can have legitimate explanations. Verify context independently and do not accuse or report someone based only on a similarity score.</p></div></div><div className="safety-item"><span><BadgeCheck/></span><div><strong>Use images responsibly</strong><p>Only analyse images you own or have permission to use. Respect privacy, applicable law and platform terms.</p></div></div></div>}
+            {activeTab === 'safety' && <div className="panel safety-panel"><div className="eyebrow">RESPONSIBLE USE</div><h2>Safety & limitations</h2><p className="safety-intro">K-M FACE GUARD AI is designed to help people review image reuse while respecting privacy and avoiding unsupported identity claims.</p><div className="safety-item"><span><LockKeyhole/></span><div><strong>Local image processing</strong><p>The image is transmitted to Google Cloud Vision only after explicit consent. K-M stores the image fingerprint and file metadata, not the original uploaded photograph.</p></div></div><div className="safety-item"><span><Fingerprint/></span><div><strong>What web search can tell you</strong><p>Google Web Detection can return full, partial and visually similar image references and pages. Its results are limited to the provider's index and cannot reliably establish a person's identity.</p></div></div><div className="safety-item"><span><ShieldAlert/></span><div><strong>No automatic fraud verdicts</strong><p>A reused image can have legitimate explanations. Verify context independently and do not accuse or report someone based only on a similarity score.</p></div></div><div className="safety-item"><span><BadgeCheck/></span><div><strong>Use images responsibly</strong><p>Only analyse images you own or have permission to use. Respect privacy, applicable law and platform terms.</p></div></div></div>}
           </div>
         </section>
       </main>
