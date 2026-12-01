@@ -37,8 +37,6 @@ jobs:
         run: npm run typecheck
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
       - name: Build application
         run: npm run build
       - name: Upload Pages artifact
