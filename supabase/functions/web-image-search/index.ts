@@ -66,7 +66,32 @@ Deno.serve(async (req: Request) => {
     return json({ error: "The image is missing or exceeds the 5 MB search limit." }, 413);
   }
 
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const publishableKey = Deno.env.get("SUPABASE_ANON_KEY") ?? (() => {
+    try { return JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? "{}")?.default; } catch { return undefined; }
+  })();
+  if (!supabaseUrl || !publishableKey) {
+    return json({ error: "The secure usage-limit service is not configured." }, 503);
+  }
+
   try {
+    const quotaResponse = await fetch(`${supabaseUrl}/rest/v1/rpc/reserve_web_image_search`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": publishableKey,
+        "Authorization": authorization,
+      },
+      body: JSON.stringify({ p_daily_limit: 3 }),
+    });
+    if (!quotaResponse.ok) {
+      console.error("Could not reserve web-search quota:", quotaResponse.status);
+      return json({ error: "The search quota service is temporarily unavailable. No external search was started." }, 503);
+    }
+    const quotaReserved = await quotaResponse.json();
+    if (quotaReserved !== true) {
+      return json({ error: "Your daily search allowance or the application's monthly free-tier safety limit has been reached. Please try again later." }, 429);
+    }
     const googleResponse = await fetch(
       `https://vision.googleapis.com/v1/images:annotate?key=${encodeURIComponent(apiKey)}`,
       {
