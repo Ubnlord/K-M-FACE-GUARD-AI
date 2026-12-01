@@ -52,6 +52,7 @@ export default function App() {
   const [fingerprint, setFingerprint] = useState<ImageFingerprint | null>(null)
   const [faceAnalysis, setFaceAnalysis] = useState<FaceAnalysis | null>(null)
   const [webResults, setWebResults] = useState<WebSearchResult[]>([])
+  const [webSearchComplete, setWebSearchComplete] = useState(false)
   const [webLabels, setWebLabels] = useState<string[]>([])
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -98,6 +99,7 @@ export default function App() {
     setFingerprint(null)
     setFaceAnalysis(null)
     setWebResults([])
+    setWebSearchComplete(false)
     setWebLabels([])
     setFile(null)
     if (!next) return
@@ -152,6 +154,7 @@ export default function App() {
       if (searchError) throw searchError
       if (searchData?.error) throw new Error(searchData.error)
       setWebResults((searchData?.results ?? []) as WebSearchResult[])
+      setWebSearchComplete(true)
       setWebLabels((searchData?.bestGuessLabels ?? []) as string[])
       setMessage('Image analysis completed and Google Web Detection returned its public-web references. Review each source independently.')
       setMessageKind('success')
@@ -249,7 +252,7 @@ export default function App() {
                     {preview ? <><img src={preview} alt="Selected image preview"/><span className="replace-overlay"><ImagePlus size={17}/> Replace image</span></> :
                       <span className="drop-content"><span className="upload-icon"><Upload size={23}/></span><strong>Drop your image here</strong><span>or browse files from your device</span><small>Maximum file size: 5 MB</small></span>}
                   </button>
-                  {file && <div className="file-meta"><FileImage size={17}/><span>{file.name}<small>{formatBytes(file.size)}</small></span><button aria-label="Remove selected image" onClick={() => { setFile(null); setFingerprint(null); setFaceAnalysis(null); setWebResults([]); setWebLabels([]) }}><X size={16}/></button></div>}
+                  {file && <div className="file-meta"><FileImage size={17}/><span>{file.name}<small>{formatBytes(file.size)}</small></span><button aria-label="Remove selected image" onClick={() => { setFile(null); setFingerprint(null); setFaceAnalysis(null); setWebResults([]); setWebSearchComplete(false); setWebLabels([]) }}><X size={16}/></button></div>}
                   <label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)}/><span>I confirm I own this image or have permission to use it, and I explicitly consent to sending it to Google Cloud Vision for public-web image searching. The provider will process the image under its own terms.</span></label>
                   <button className="button button-primary scan-button" disabled={!file || !consent || busy} onClick={runCheck}>{busy ? <><LoaderCircle className="spin" size={17}/> Searching public web...</> : <><Radar size={17}/> Search public web <ArrowRight size={17}/></>}</button>
                 </div>
@@ -260,7 +263,7 @@ export default function App() {
                       <div className="web-search-results">
                         <div className="web-results-heading"><strong>Public-web search results</strong><span>{webResults.length} references</span></div>
                         {webLabels.length > 0 && <p className="web-labels">Provider labels: {webLabels.join(' · ')}</p>}
-                        {webResults.length === 0 ? <p className="web-empty">The provider did not return matching public pages or image references for this photograph.</p> : webResults.map((item) => <article className="web-result-card" key={item.id}>
+                        {!webSearchComplete ? <p className="web-empty">Public-web results will appear here after a successful provider search.</p> : webResults.length === 0 ? <p className="web-empty">The provider did not return matching public pages or image references for this photograph.</p> : webResults.map((item) => <article className="web-result-card" key={item.id}>
                           {item.imageUrl && <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><img src={item.imageUrl} alt="Search result preview" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none' }}/></a>}
                           <div className="web-result-copy"><span className={'match-type match-' + item.matchType}>{item.matchType.replace('_', ' ')}</span><strong>{item.title}</strong><a href={item.sourceUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open source page <ArrowRight size={13}/></a></div>
                         </article>)}
