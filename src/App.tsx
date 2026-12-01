@@ -4,6 +4,8 @@ import type { FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { fingerprintImage, hashSimilarity, MAX_IMAGE_BYTES } from './lib/imageHash'
 import type { ImageFingerprint } from './lib/imageHash'
+import { analyseFaces } from './lib/faceAnalysis'
+import type { FaceAnalysis } from './lib/faceAnalysis'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 type CheckRow = {
@@ -29,6 +31,7 @@ export default function App() {
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState('')
   const [fingerprint, setFingerprint] = useState<ImageFingerprint | null>(null)
+  const [faceAnalysis, setFaceAnalysis] = useState<FaceAnalysis | null>(null)
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -72,6 +75,7 @@ export default function App() {
   function chooseFile(next: File | undefined) {
     setMessage('')
     setFingerprint(null)
+    setFaceAnalysis(null)
     if (!next) return
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(next.type)) {
       setMessage('Unsupported format. Choose a JPEG, PNG or WebP image.')
@@ -96,8 +100,9 @@ export default function App() {
     setBusy(true)
     setMessage('')
     try {
-      const result = await fingerprintImage(file)
+      const [result, faceResult] = await Promise.all([fingerprintImage(file), analyseFaces(file)])
       setFingerprint(result)
+      setFaceAnalysis(faceResult)
       if (supabase && session) {
         const { error } = await supabase.from('image_checks').insert({
           user_id: session.user.id,
@@ -110,7 +115,7 @@ export default function App() {
         if (error) throw error
         await loadChecks()
       }
-      setMessage('Image fingerprint created on this device. Your original image was not uploaded.')
+      setMessage('Face analysis and image fingerprint completed on this device. Your original image was not uploaded.')
       setMessageKind('success')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'The image could not be analysed. Please try again.')
@@ -206,14 +211,14 @@ export default function App() {
                     {preview ? <><img src={preview} alt="Selected image preview"/><span className="replace-overlay"><ImagePlus size={17}/> Replace image</span></> :
                       <span className="drop-content"><span className="upload-icon"><Upload size={23}/></span><strong>Drop your image here</strong><span>or browse files from your device</span><small>Maximum file size: 5 MB</small></span>}
                   </button>
-                  {file && <div className="file-meta"><FileImage size={17}/><span>{file.name}<small>{formatBytes(file.size)}</small></span><button aria-label="Remove selected image" onClick={() => { setFile(null); setFingerprint(null) }}><X size={16}/></button></div>}
+                  {file && <div className="file-meta"><FileImage size={17}/><span>{file.name}<small>{formatBytes(file.size)}</small></span><button aria-label="Remove selected image" onClick={() => { setFile(null); setFingerprint(null); setFaceAnalysis(null) }}><X size={16}/></button></div>}
                   <label className="consent-row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)}/><span>I own this image or have permission to analyse it.</span></label>
                   <button className="button button-primary scan-button" disabled={!file || !consent || busy} onClick={runCheck}>{busy ? <><LoaderCircle className="spin" size={17}/> Analysing locally...</> : <><Radar size={17}/> Analyse image <ArrowRight size={17}/></>}</button>
                 </div>
                 <div className="panel result-panel">
                   <div className="panel-title"><span className="panel-number">B</span><div><strong>Analysis result</strong><small>Personal image fingerprint comparison</small></div></div>
                   {!fingerprint ? <div className="empty-result"><div className="empty-art"><Fingerprint size={43}/><span/></div><strong>Waiting for an image</strong><p>Your result will appear here after you run an analysis.</p><div className="result-checks"><span><Check size={14}/> File validation</span><span><Check size={14}/> Perceptual hash</span><span><Check size={14}/> Private comparison</span></div></div> :
-                    <div className="result-content"><div className="result-success"><span><ShieldCheck size={23}/></span><div><strong>Fingerprint created</strong><small>Processed on this device</small></div></div><div className="metric-grid"><div><small>IMAGE WIDTH</small><strong>{fingerprint.width}px</strong></div><div><small>IMAGE HEIGHT</small><strong>{fingerprint.height}px</strong></div></div><div className="hash-box"><small>64-BIT PERCEPTUAL FINGERPRINT</small><code>{fingerprint.hash}</code></div><div className="match-summary"><strong>{matches.length ? `${matches.length} possible similar item(s)` : 'No close matches in your saved history'}</strong><p>{matches.length ? 'Review these personal-history comparisons. Similarity is not proof of identity or misuse.' : 'This only compares against fingerprints in your own account, not the public internet.'}</p></div>{matches.slice(0, 3).map(match => <div className="match-row" key={match.id}><span><FileImage size={16}/></span><div><strong>{match.image_name}</strong><small>{formatDate(match.created_at)}</small></div><b>{match.similarity}%</b></div>)}</div>}
+                    <div className="result-content"><div className="result-success"><span><ShieldCheck size={23}/></span><div><strong>Fingerprint created</strong><small>Processed on this device</small></div></div><div className="face-analysis-card"><div className="face-analysis-heading"><strong>AI face detection</strong><span>{faceAnalysis?.faces.length ?? 0} detected</span></div>{faceAnalysis?.annotatedPreview && <img className="face-analysis-preview" src={faceAnalysis.annotatedPreview} alt="Local face detection preview with detected face boxes"/>}<p>{faceAnalysis?.faces.length ? 'Face regions are outlined. Detection confidence is a computer-vision estimate, not identity verification.' : 'No face was confidently detected. Try a clear, front-facing image with the face well lit and unobstructed.'}</p>{faceAnalysis?.faces.map((face, index) => <div className="face-detection-row" key={index}><span>Face {index + 1}</span><strong>{Math.round(face.score * 100)}% detection confidence</strong></div>)}</div><div className="metric-grid"><div><small>IMAGE WIDTH</small><strong>{fingerprint.width}px</strong></div><div><small>IMAGE HEIGHT</small><strong>{fingerprint.height}px</strong></div></div><div className="hash-box"><small>64-BIT PERCEPTUAL FINGERPRINT</small><code>{fingerprint.hash}</code></div><div className="match-summary"><strong>{matches.length ? `${matches.length} possible similar item(s)` : 'No close matches in your saved history'}</strong><p>{matches.length ? 'Review these personal-history comparisons. Similarity is not proof of identity or misuse.' : 'This only compares against fingerprints in your own account, not the public internet.'}</p></div>{matches.slice(0, 3).map(match => <div className="match-row" key={match.id}><span><FileImage size={16}/></span><div><strong>{match.image_name}</strong><small>{formatDate(match.created_at)}</small></div><b>{match.similarity}%</b></div>)}</div>}
                 </div>
               </div>
               <div className="disclaimer"><CircleHelp size={17}/><p><strong>Know what this check means.</strong> Similarity is based on image appearance, not a person's identity. This tool does not search websites or determine whether an account is fraudulent.</p></div>
